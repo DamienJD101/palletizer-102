@@ -225,6 +225,18 @@ class Palletizer(Generic, EasyResource):
         if verb == "pack":
             return {"placed": await self.pack()}
 
+        # Autopack: place boxes and automatically exchange full trays.
+        if verb == "autopack":
+            max_boxes_to_pack = command.get("max_boxes_to_pack")
+
+            if max_boxes_to_pack is not None:
+                try:
+                    max_boxes_to_pack = int(max_boxes_to_pack)
+                except (TypeError, ValueError):
+                    return {"error": "max_boxes_to_pack must be a number"}
+
+            return await self.autopack(max_boxes_to_pack)
+            
         # Handle unknown commands.
         self.logger.warning(f"unknown command: {verb}")
         return {"error": f"unknown command: {verb}"}
@@ -376,6 +388,52 @@ class Palletizer(Generic, EasyResource):
             await self.place()
 
         return len(self.placed)
+
+    # --------------------------------------------------------
+    # AUTOPACK
+    # --------------------------------------------------------
+
+    async def autopack(self, max_boxes_to_pack=None):
+        """Pack multiple pallets until the requested count is reached."""
+
+        # Calculate the capacity of a single pallet.
+        boxes_per_pallet = self.columns * self.rows * self.layers
+
+        # If no quantity is specified, pack one pallet's worth.
+        if max_boxes_to_pack is None:
+            max_boxes_to_pack = boxes_per_pallet
+
+        # Track the total number of boxes packed across all pallets.
+        placed = 0
+
+        # Continue until the requested quantity is reached.
+        while placed < max_boxes_to_pack:
+
+            # TODO 1: Check whether the pallet is full.
+            if not await self.pallet_has_room():
+
+                # Exchange the full pallet for an empty one.
+                await self.swap_tray()
+
+                # Restart the loop without increasing the count.
+                continue
+
+            # TODO 2: Place one box onto the pallet.
+            await self.place()
+
+            # Increase the total number of boxes packed.
+            placed += 1
+
+        # Prepare the results.
+        result = {
+            "Number Packed": placed,
+            "Max Boxes": max_boxes_to_pack
+        }
+
+        # Record the results in the Viam logs.
+        self.logger.info(f"autopack: {result}")
+
+        return result
 
     # --------------------------------------------------------
     # MOTION
